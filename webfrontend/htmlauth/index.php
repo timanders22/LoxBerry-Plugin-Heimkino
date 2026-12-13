@@ -1988,7 +1988,7 @@ if (class_exists('LBWeb', false) && method_exists('LBWeb', 'loglist_html')) {
     echo LBWeb::loglist_html();
 }
 ?>
-<p class="sm-hilfe"><?= hk_te('LOG.NEUESTE_OBEN') ?>
+<p class="sm-hilfe"><?= hk_te('LOG.NEUESTE_OBEN') ?>&#32;
 <span class="sm-mono"><?= hk_e($hk_p['log']) ?></span></p>
 <?php if (!$hk_zeilen) { ?>
 <div class="sm-hinweis"><?= hk_te('LOG.LEER') ?></div>

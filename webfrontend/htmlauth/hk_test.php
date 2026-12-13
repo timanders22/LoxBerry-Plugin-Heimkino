@@ -53,7 +53,7 @@ function hk_test_zeilen($cfg, $voll = true)
     // --- Laeuft gerade eine Aktualisierung? Die Marke aus preupgrade.sh
     // sperrt jeden Startweg, solange sie gilt; postupgrade.sh entfernt sie
     // als Letztes. Zu jeder Regel gehoert das Werkzeug, das sie findet
-    // (CLAUDE.md 6) - ohne diese Zeile waere ein abgewiesener Start nur im
+    // (Hausregeln 6) - ohne diese Zeile waere ein abgewiesener Start nur im
     // Protokoll zu sehen. Eine liegengebliebene, nicht mehr gueltige Marke
     // ist ein Befund: sie stammt aus einer abgebrochenen Installation.
     list($hk_mz, $hk_malter) = hk_marke_lage();

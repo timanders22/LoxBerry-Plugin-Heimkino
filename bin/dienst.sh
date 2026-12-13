@@ -334,7 +334,7 @@ marke_gilt() {
     # Last kann ein fork scheitern -, dann rechnete die Schale mit einer leeren
     # Zeichenkette, das Alter wuerde negativ, die Bedingung fiele durch, und
     # der Dienst startete mitten in der Aktualisierung. Ein Schutz faellt
-    # geschlossen aus (CLAUDE.md 4): ohne lesbare Uhr gilt eine LIEGENDE
+    # geschlossen aus (Hausregeln 4): ohne lesbare Uhr gilt eine LIEGENDE
     # Marke - auch eine unlesbare. Die Uhr wird deshalb VOR dem Inhalt
     # geprueft; bis 1.3.13 stand es umgekehrt, und ohne Uhr liess eine
     # unlesbare Marke den Start durch (in WSL gemessen,

@@ -266,7 +266,7 @@ chmod 0700 "$NEU" 2>/dev/null
 gesichert=0
 sicher_ok=1
 sicher_fehlt=
-# Die Wirkung pruefen, nicht den Rueckgabewert allein (CLAUDE.md 2): jede
+# Die Wirkung pruefen, nicht den Rueckgabewert allein (Hausregeln 2): jede
 # Datei wird nach dem Kopieren byteweise gegen das Original gehalten.
 sichere_datei() {   # $1 Dateiname, $2 Rechte
     [ -f "$PCONFIG/$1" ] || return 0
@@ -407,6 +407,26 @@ netz_zweitschrift heimkino.cfg cfg 0600
 netz_zweitschrift xbox_auth.json json 0600
 
 zs_schluss
+# ---------- Dienst vor dem Sichern anhalten (seit 1.3.48) ----------
+#
+# Am Geraet gemessen (Auto-Update 1.3.47, 26.11.2026, 04:41): der Dienst der alten Fassung lief durch die
+# Aktualisierung weiter und schrieb nach purge_installation betrieb.json und zustand.json neu - der Baustein
+# ueberschreibt eine Datei, die schon da ist, nicht, und die Betriebsstunden begannen bei null. Deshalb haelt
+# preupgrade.sh einen laufenden Dienst jetzt an, bevor der Datenordner gesichert wird; postupgrade.sh startet
+# ihn wie bisher mit dem Merker .lief_vorher. Misslingt das Sichern, nimmt der Baustein die Marke weg und
+# upgd_bei_fehler legt den Sollmerker zurueck: der minuetliche Waechter startet den Dienst dann wieder.
+HK_DIENST="$BASE/bin/plugins/$PFOLDER/dienst.sh"
+if [ -f "$LIEF_VORHER" ] && [ -f "$HK_DIENST" ]; then
+    HK_HALT=$(timeout 40 /bin/bash "$HK_DIENST" stop 2>&1 | tail -n 1)
+    echo "<INFO> Dienst vor dem Sichern des Datenordners angehalten: ${HK_HALT:-ohne Ausgabe}"
+fi
+upgd_bei_fehler() {
+    if [ -f "$LIEF_VORHER" ]; then
+        : > "$BASE/data/plugins/$PDIR/soll_laufen" 2>/dev/null
+        rm -f "$LIEF_VORHER" 2>/dev/null
+        echo "<INFO> Der Dienst laeuft binnen einer Minute wieder an (Sollmerker zurueckgelegt)."
+    fi
+}
 # befehle/ ueberlebt das Update bewusst nicht: die Befehlsbruecke legt den Ordner samt Optionsdatei beim
 # Start neu an (Regeln/06, Entscheidung des Hausherrn 15.11.2026). Alles andere im Datenordner traegt der
 # Baustein unten ueber das Update.
