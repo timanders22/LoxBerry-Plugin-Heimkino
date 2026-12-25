@@ -242,10 +242,7 @@ netz_zurueck() {   # $1 Datei, $2 Art (cfg|json), $3 Rechte, $4 Pruefsumme der V
         echo "<WARNING> liegt unter $zweit und kann von Hand kopiert werden."
     fi
 }
-# Die Pruefsumme ist die der MITGELIEFERTEN config/heimkino.cfg. Sie wird
-# beim Anheben der Fassung nachgezogen, wenn sich die Vorgabedatei aendert -
-# zuletzt 1.3.30 (H12: die 8 fehlenden Schluessel und die drei Haken der
-# Umstellung, im selben Bau).
+# Die Pruefsumme der Vorgabe kommt aus dem entpackten Paket neben diesem Skript.
 #
 # Nur bei einer Aktualisierung (Entscheidung Nr. 1, Nachtrag Heimkino-C,
 # 02.10.2026): die Marke data/plugins/<ordner>.upgrade_laeuft aus
@@ -257,7 +254,7 @@ netz_zurueck() {   # $1 Datei, $2 Art (cfg|json), $3 Rechte, $4 Pruefsumme der V
 # VolkswagenID 0.9.27.
 if [ -f "$NETZ_BASE/data/plugins/$NETZ_PDIR.upgrade_laeuft" ]; then
     netz_zurueck "heimkino.cfg" cfg 0600 \
-        "83b9231a6f6f042acafc946f2cf382aca933b84a58b334bf4c2ac9cec40f62ec"
+        "$(sha256sum "$(dirname "$0")/config/heimkino.cfg" 2>/dev/null | cut -d" " -f1)"
     # xbox_auth.json liefert das Archiv nie mit - es gibt also keine Vorgabe,
     # mit der man vergleichen koennte. Der leere vierte Wert sagt das aus.
     netz_zurueck "xbox_auth.json" json 0600 ""

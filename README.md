@@ -13,6 +13,10 @@ Plugin füllt genau die beiden Lücken, nicht mehr:
 | Xbox **einschalten** | über den Cloud-Dienst von Microsoft. **Dieses Plugin.** |
 | Xbox **ausschalten** | ebenso. |
 
+## Neu in 1.3.50
+
+- **Behoben – falsche Warnung beim Update:** Beim Update auf 1.3.49 stand im Installationsprotokoll, `heimkino.cfg` sei unvollständig gewesen, und daneben entstand eine Datei mit der Endung `.kaputt`. Grund war die Prüfsumme einer älteren Vorgabe. Die Einstellungen wurden trotzdem richtig zurückgespielt; die `.kaputt`-Datei enthält nur die Vorgabe und kann gelöscht werden. Die Prüfsumme kommt jetzt aus dem Paket selbst.
+
 ## Neu in 1.3.49
 
 - **Reiter „Schaubild“:** Er zeigt Beamer, Xbox und Kino-Szene als Karten mit Zustand, Quelle und Laufzeit und darunter die Reihenfolge des Einschaltens mit den eingestellten längsten Wartezeiten. Lautstärke, Ton, Bild, Eingang, Bildmodus, Ein und Aus und die Kino-Szene lassen sich dort bedienen; ab Werk ist das aus. Es gelten dieselben Schranken wie über MQTT (Dienst läuft, Gerät eingeschaltet, derselbe Befehl höchstens einmal je Minute). Der Probelauf sagt ohne zu schalten, was gesendet würde, und die letzten 20 Befehle stehen mit Herkunft darunter.
