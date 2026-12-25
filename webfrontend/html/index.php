@@ -20,6 +20,8 @@
  * (dann wird nichts gesendet) -, sonst 400/403/429/500/503.
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 ini_set('display_errors', '0');
 header('Content-Type: text/plain; charset=utf-8');
@@ -66,6 +68,8 @@ if (!$hk_lib_gefunden) {
     echo "Abhilfe: Plugin neu installieren.\n";
     exit;
 }
+
+schaubild_band_http('aktion', array('wert'));
 
 /* Jeder Ausgang schreibt eine Protokollzeile mit der Adresse des Anrufers,
  * gebremst auf eine je Minute und Grund (seit 1.3.15, C5; Regeln/03). Bis
@@ -142,7 +146,7 @@ if (isset($_GET['selftest']) && is_string($_GET['selftest'])
     // an der Sicherheit vorbei. hash_equals vergleicht in gleichbleibender
     // Zeit; ein einfaches == liesse sich ueber die Antwortzeit Zeichen fuer
     // Zeichen erraten.
-    if (!hash_equals($soll, $ist)) {
+    if (!schaubild_band_frei(hash_equals($soll, $ist))) {
         hk_ende(403, 'SELFTEST;OK=0;ERR=TOKEN', 'selftest_token_falsch');
     }
     hk_ende(200, 'SELFTEST;OK=1;TOKEN=OK', 'selftest');
@@ -157,7 +161,7 @@ if ($soll === '') {
                  . 'und einmal speichern - dann wird eines erzeugt.', 'kein_token');
 }
 
-if (!hash_equals($soll, $ist)) {
+if (!schaubild_band_frei(hash_equals($soll, $ist))) {
     hk_ende(403, 'Token falsch.', 'token_falsch');
 }
 

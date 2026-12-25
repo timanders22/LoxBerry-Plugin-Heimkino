@@ -344,6 +344,8 @@ function hk_test_zeilen($cfg, $voll = true)
     list($uhr_s, $uhr_t) = uhr_pruefzeile(array('ordner' => $p['daten'], 'dienst' => 'Xbox Live', 't' => 'hk_t'));
     $zeilen[] = array($uhr_s === 1 ? 1 : 2, uhr_frage(array('t' => 'hk_t')), $uhr_t, $uhr_s);
 
+    list($sb_ok, $sb_satz) = schaubild_pruefzeile(require __DIR__ . '/schaubild_linie.php');
+    $zeilen[] = array($sb_ok ? 1 : 0, hk_t('SCHAUBILD.PRUEFUNG'), $sb_satz);
     return $zeilen;
 }
 

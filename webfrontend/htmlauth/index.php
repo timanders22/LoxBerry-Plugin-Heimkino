@@ -1,7 +1,7 @@
 <?php
 /**
  * Heimkino - Admin-Oberflaeche
- * Reiter: Einstellungen | MQTT | Einbindung in Loxone | Test | Logdateien
+ * Reiter: Einstellungen | Schaubild | MQTT | Einbindung in Loxone | Test | Logdateien
  *
  * Die Versionsnummer steht hier bewusst NICHT. Sie kommt aus der
  * Plugindatenbank von LoxBerry, siehe hk_version() in hk_lib.php.
@@ -13,6 +13,9 @@
  * Kompatibel mit PHP 7.4 und PHP 8.x (LoxBerry 3.x/4.x).
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen(array('tts_ziel_art' => 1, 'tts_ziel_ein' => 1, 'tts_ziel_laut' => 1, 'tts_ziel_loeschen' => 1,
+    'tts_ziel_sprache' => 1, 'tts_ziel_wo' => 1));
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 // '0', nicht '1'. Eine PHP-Warnung mitten in der Seite nennt Pfade und
 // Zeilennummern und verschiebt das Markup; der unangemeldete Endpunkt macht
@@ -116,7 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
  * KANN, ist der Preis, und dagegen steht keine Hoffnung, sondern die
  * Pruefzeile "Passen Reiterleiste, Bereiche und Positivliste zusammen?" im
  * Reiter Test. */
-$hk_reiter = array('tab-settings', 'tab-mqtt', 'tab-loxone', 'tab-test', 'tab-log');
+$hk_reiter = array('tab-settings', 'tab-schaubild', 'tab-mqtt', 'tab-loxone', 'tab-test', 'tab-log');
 $hk_tab = 'tab-settings';
 if (isset($_POST['activetab']) && is_string($_POST['activetab'])
     && in_array((string) $_POST['activetab'], $hk_reiter, true)) {
@@ -125,6 +128,10 @@ if (isset($_POST['activetab']) && is_string($_POST['activetab'])
           && in_array('tab-' . (string) $_GET['form'], $hk_reiter, true)) {
     $hk_tab = 'tab-' . (string) $_GET['form'];
 }
+
+$hk_schau = require __DIR__ . '/schaubild_linie.php';
+$hk_schau_felder = '<input data-role="none" type="hidden" name="hk_schaubild" value="1"><input data-role="none" type="hidden" name="activetab" value="tab-schaubild"><input data-role="none" type="hidden" name="fmt" value="' . hk_e($hk_fmt) . '">';
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { schaubild_abruf($hk_schau, $hk_schau_felder); }
 
 /* ==================================================================
  * DIE HANDLER STEHEN VOR lbheader() - DAS IST BAUVORSCHRIFT
@@ -380,6 +387,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_mqtt'])) {
         $hk_fehler[] = hk_tf('FEHLER.CFG_SCHREIBEN', array('%1' => hk_e($hk_p['config'])));
     }
     $hk_tab = 'tab-mqtt';
+}
+
+/* ============ Schaubild ============ */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hk_schaubild'])) {
+    list($hk_schau_ok, $hk_schau_satz) = schaubild_absenden($hk_schau, $_POST);
+    if ($hk_schau_ok) { $hk_hinweis[] = hk_e($hk_schau_satz); } else { $hk_fehler[] = hk_e($hk_schau_satz); }
+    $hk_tab = 'tab-schaubild';
 }
 
 /* ============ HTTP-Endpunkt ein/aus (Gruppe 9, 1.3.30, Entwurf 3.7) ============
@@ -860,7 +874,14 @@ if ($hk_frame) {
 .sm-pre { background: #f4f4f4; border: 1px solid #ccc; padding: 10px; font-size: 0.85em;
     overflow: auto; margin: 8px 0; white-space: pre-wrap; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
-.sm-knopfreihe form { margin: 0; display: flex; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 /* LoxBerry bringt jQuery Mobile mit. Das formatiert JEDEN Knopf mit eigenem
    Hintergrund UND eigenen Hover-Regeln. Ohne !important steht weisse Schrift
    auf hellgrauem Grund - und beim Ueberfahren weiss auf weiss. Die
@@ -996,6 +1017,8 @@ if ($hk_frame) {
 <div class="sm-tabs">
 	<a class="sm-tab<?= $hk_tab === 'tab-settings' ? ' sm-active' : '' ?>" data-ziel="tab-settings"
 	   href="index.php?form=settings"><?= hk_te('REITER.EINSTELLUNGEN') ?></a>
+	<a class="sm-tab<?= $hk_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" data-ziel="tab-schaubild"
+	   href="index.php?form=schaubild"><?= hk_te('SCHAUBILD.REITER') ?></a>
 	<a class="sm-tab<?= $hk_tab === 'tab-mqtt' ? ' sm-active' : '' ?>" data-ziel="tab-mqtt"
 	   href="index.php?form=mqtt">MQTT</a>
 	<a class="sm-tab<?= $hk_tab === 'tab-loxone' ? ' sm-active' : '' ?>" data-ziel="tab-loxone"
@@ -1296,6 +1319,12 @@ if ($hk_frame) {
     <button data-role="none" class="sm-btn sm-b-aktion" type="submit" name="hk_zurueck" value="1"><?= hk_t('SET.K_ZURUECK') ?></button>
   </form>
 </div>
+</div>
+
+<!-- ============================== Schaubild ============================== -->
+<div class="sm-seite<?= $hk_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" id="tab-schaubild">
+<h2><?= hk_te('SCHAUBILD.REITER') ?></h2>
+<?= schaubild_reiter_html($hk_schau, $hk_schau_felder) ?>
 </div>
 
 <!-- ================================= MQTT ================================= -->
@@ -2038,6 +2067,7 @@ if (class_exists('LBWeb', false) && method_exists('LBWeb', 'loglist_html')) {
 	}
 })();
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 
 <?php
 if ($hk_frame) {

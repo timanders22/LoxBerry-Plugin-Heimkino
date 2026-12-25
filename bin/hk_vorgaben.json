@@ -59,6 +59,13 @@
       "schluessel": [
         { "name": "block", "vorgabe": "" }
       ]
+    },
+    {
+      "name": "schaubild",
+      "schluessel": [
+        { "name": "takt",    "vorgabe": "10" },
+        { "name": "steuern", "vorgabe": "0" }
+      ]
     }
   ]
 }

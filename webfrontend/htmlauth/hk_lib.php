@@ -6,6 +6,7 @@ require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit
  * Laden nur Funktionen an und antwortet bei direktem Aufruf mit 403. Die Beschreibung dieser Linie steht in
  * hk_sicherung_beschreibung(). */
 require_once __DIR__ . '/sicherung.php';
+require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 1.3.46, Regeln/07)
 require_once __DIR__ . '/uhrabgleich.php';   // gemeinsames Uhrmodul (Frage 95), Abschrift von Werkzeuge/gemeinsam/uhrabgleich.php
 /**
@@ -2132,6 +2133,17 @@ function hk_ansage_vorgaben()
     return array('tts' => ansage_werk_block(), 'ansage_regeln' => ansage_regeln_vorgaben(), 'ansage_haken' => array('xbox' => 1), 'meldung' => meld_vorgaben(hk_meld_haken_vorgabe(), hk_meld_haken_vorgabe()), 'ansage_token_herkunft' => array(), 'ansage_aus_datei' => 0);
 }
 
+/** Der Satz, warum ein Schluessel der Sprachansagen nicht gilt (nie ein Wert); ohne Kennung des Moduls der allgemeine Satz. */
+function hk_ansage_warum($k, $w)
+{
+    $g = '';
+    if ($k === 'tts' && is_array($w)) { ansage_wert_pruefen(ansage_sicherung_bereinigen($w), $g, hk_ansage_modi()); }
+    if ($k === 'ansage_regeln' && is_array($w)) { ansage_regeln_wert($w, $g); }
+    if ($g === '') { return hk_t('ANSAGEPLUGIN.M_FEHL'); }
+    $t = ansage_kennung_text($g, hk_ansage_k());
+    return strpos($t, $k . '.') === 0 ? $t : $k . ': ' . $t;
+}
+
 /** Wertpruefung fuer die Sprachansagen: null = nicht meine Schluessel, sonst tauglich ja/nein. */
 function hk_ansage_wert($k, $w)
 {
@@ -2660,6 +2672,7 @@ function hk_sicherung_beschreibung()
         'ansage_haken' => sicherung_block(array('xbox')) + array('fehlt' => 'behalten'),
         'meldung'      => meld_sicherung_knoten(hk_ansage_anlaesse(), hk_meld_k()),     // 1.3.46
         'xbox_anmeldung' => sicherung_block(hk_sicherung_anmeldeschluessel()),
+        'schaubild' => schaubild_sicherung_knoten(array('t' => 'hk_t')),
     );
     /* Was spaeter dazukam und in einem Abschnitt fehlt, behaelt seit Modul 1.2.0 ueber 'fehlt' => 'behalten' am
      * Unterschluessel den geltenden Wert und wird genannt (bis dahin in hk_sicherung_vorbehandeln(), ohne
@@ -2669,7 +2682,7 @@ function hk_sicherung_beschreibung()
         if ($ab_sk !== 'heimkino.endpunkt_ein') { list($ab, $sk) = explode('.', $ab_sk, 2); $spaet[$ab][$sk] = array('fehlt' => 'behalten'); }
     }
     foreach ($vg as $abschnitt => $werte) {
-        if ($abschnitt === 'ansage' || !is_array($werte)) { continue; }
+        if ($abschnitt === 'ansage' || $abschnitt === 'schaubild' || !is_array($werte)) { continue; }
         $schluessel[$abschnitt] = sicherung_block(array_keys($werte), isset($spaet[$abschnitt]) ? $spaet[$abschnitt] : array()) + array(
             'wandeln' => function ($w) use ($abschnitt) {
                 foreach ($w as $sk => $sw) {
@@ -2734,7 +2747,8 @@ function hk_sicherung_jetzt($mit_fremden = false)
 function hk_sicherung_wert($k, $w)
 {
     $aw = hk_ansage_wert($k, $w);
-    if ($aw !== null) { return $aw ? '' : hk_t('ANSAGEPLUGIN.M_FEHL') . ' (' . hk_e($k) . ')'; }
+    if ($aw !== null) { return $aw ? '' : hk_e(hk_ansage_warum((string) $k, $w)); }
+    if ($k === 'schaubild') { return ''; }
     $vg = hk_vorgaben();
     if (!isset($vg[$k]) || !is_array($w) || hk_ist_liste($w)) {
         return sprintf(hk_t('SET.SICH_KEIN_ABSCHNITT'), hk_e($k));
@@ -3297,6 +3311,14 @@ function hk_gleichwert_lesen($fh)
     return is_array($d) ? $d : array();
 }
 
+/** Wuerde die Gleichwert-Unterdrueckung jetzt greifen? Liest nur. Rueckgabe: Sekunden seit demselben Befehl oder -1. */
+function hk_gleichwert_lage($aktion, $wert)
+{
+    $schl = hk_gleichwert_schluessel($aktion);
+    $m = $schl === '' ? null : json_decode((string) @file_get_contents(hk_paths()[$schl === 'xbox' ? 'gleichwert_xbox' : 'gleichwert']), true);
+    return hk_gleichwert_seit(is_array($m) ? $m : array(), $schl, hk_gleichwert_wert($aktion, (string) $wert), hk_gleichwert_fenster($aktion));
+}
+
 /** Sekunden seit DEMSELBEN Wert, -1 wenn ein anderer Wert gemerkt ist oder
  * der gemerkte aelter als das Fenster ist. */
 function hk_gleichwert_seit($merker, $schluessel, $wert, $fenster = 60)
@@ -3528,11 +3550,11 @@ function hk_steuern($aktion, $wert = null, $quelle = 'http')
         }
     }
 
-    if ($quelle === 'mqtt') {
+    if ($quelle !== 'http') {
         // E4/E6: eingereiht, ausgefuehrt im Hauptfaden des Dienstes; Verfall 30 s (Befehl) bzw. 60 s (Szene).
         $szene = ($aktion === 'kino-an' || $aktion === 'kino-aus');
         $auftrag = array('art' => $szene ? 'szene' : 'befehl', 'aktion' => $aktion, 'wert' => $hk_wert,
-                         'quelle' => 'mqtt', 'verfall_s' => $szene ? 60 : 30);
+                         'quelle' => $quelle, 'verfall_s' => $szene ? 60 : 30);
         if ($schl !== '') {
             $auftrag['gw'] = array('datei' => $schl === 'xbox' ? 'gleichwert_xbox' : 'gleichwert',
                                    'schluessel' => $schl, 'wert' => hk_gleichwert_wert($aktion, $hk_wert));
@@ -3564,7 +3586,7 @@ function hk_steuern($aktion, $wert = null, $quelle = 'http')
     }
 
     if ($code === 0) {
-        return $r(200, trim($ausgabe) !== '' ? trim($ausgabe) : 'OK', $quelle === 'mqtt' ? 'eingereiht' : 'ausgefuehrt');
+        return $r(200, trim($ausgabe) !== '' ? trim($ausgabe) : 'OK', $quelle !== 'http' ? 'eingereiht' : 'ausgefuehrt');
     }
     return $r(500, trim($ausgabe) !== '' ? trim($ausgabe) : 'Fehler', 'fehlgeschlagen');
 }
@@ -3674,9 +3696,46 @@ function hk_bb_protokoll($stufe, $text)
  * Ein Befehl der Befehlsbruecke (tun() in bin/befehle_zuordnung.php): Name und Wert -> Aktion und Wert (Entwurf 3.2,
  * Umschrift 3.3), dann die Vorpruefungen, die nur MQTT betreffen - ueber MQTT fuehrt NUR der Dienst aus; ohne ihn
  * laege der Befehl bis zum Verfall und wirkte ueberraschend spaet (E6). Dann hk_steuern(..., 'mqtt').
- * Rueckgabe array(bool ok, string grund) fuer die Quittung.
+ * Rueckgabe array(bool ok, string grund) fuer die Quittung. $quelle 'oberflaeche' (Reiter Schaubild) nimmt denselben
+ * Weg; dort ist ein unterdrueckter Gleichwert kein "gesendet".
  */
-function hk_bb_tun($name, $wert)
+function hk_bb_tun($name, $wert, $quelle = 'mqtt')
+{
+    list($aktion, $arg) = hk_bb_aktion($name, $wert);
+    if ($aktion === '') {
+        return array(false, $arg);
+    }
+    $g = hk_bb_sperre($aktion);
+    if ($g !== '') {
+        return array(false, $g);
+    }
+    $e = hk_steuern($aktion, $arg, $quelle);
+    switch ($e['grund']) {
+        case 'eingereiht':
+            return array(true, '');
+        case 'unveraendert':
+            if ($quelle !== 'mqtt') {
+                return array(false, 'UNVERAENDERT');
+            }
+            hk_log_gebremst('bb_unv_' . $aktion, 'Befehlsbruecke: ' . $aktion . ($arg !== null ? ' ' . $arg : '')
+                . ' unveraendert - derselbe Befehl ging binnen 60 s schon hinaus, es wurde nichts eingereiht.', 'INFO', 60);
+            return array(true, '');
+        case 'belegt':
+            return array(false, 'BELEGT');
+        case 'bremse':
+            return array(false, 'BREMSE');
+        case 'wert':
+        case 'unbekannt':
+            return array(false, 'WERT');
+        case 'gleichwert_fehlt':
+        case 'bremse_fehlt':
+            return array(false, 'MERKER_FEHLT');
+    }
+    return array(false, 'AUFTRAG_FEHLT');
+}
+
+/** Name und Wert der Befehlsbruecke -> array(Aktion, Wert oder null); array('', Grund) = abgewiesen. */
+function hk_bb_aktion($name, $wert)
 {
     $name = (string) $name;
     $wert = (string) $wert;
@@ -3703,51 +3762,38 @@ function hk_bb_tun($name, $wert)
             $tab = hk_bb_auswahl();
             $tab = isset($tab[$auswahl[$name]]) ? $tab[$auswahl[$name]] : array();
             if (!isset($tab[$wert])) {
-                return array(false, 'WERT');
+                return array('', 'WERT');
             }
             $arg = $tab[$wert];
         }
     } else {
-        return array(false, 'UNBEKANNT');
+        return array('', 'UNBEKANNT');
     }
+    return array($aktion, $arg);
+}
+
+/** Was eine Aktion jetzt verhindert, als Kennung; '' = nichts. Liest nur. */
+function hk_bb_sperre($aktion)
+{
     $cfg = hk_config_read();
     if (!hk_an($cfg, 'heimkino', 'enabled')) {
-        return array(false, 'ABGESCHALTET');
+        return 'ABGESCHALTET';
     }
     $marke = hk_marke_lage();
     if ($marke[0] === 1) {
-        return array(false, 'AKTUALISIERUNG');
+        return 'AKTUALISIERUNG';
     }
     if (hk_dienst_pid() === 0) {
-        return array(false, 'DIENST_LAEUFT_NICHT');
+        return 'DIENST_LAEUFT_NICHT';
     }
     if (strpos($aktion, 'kino-') === 0 && !hk_an($cfg, 'szene', 'aktiv')) {
-        return array(false, 'SZENE_AUS');
+        return 'SZENE_AUS';
     }
     if ((strpos($aktion, 'beamer-') === 0 && !hk_an($cfg, 'beamer', 'aktiv'))
         || (strpos($aktion, 'xbox-') === 0 && !hk_an($cfg, 'xbox', 'aktiv'))) {
-        return array(false, 'GERAET_AUS');
+        return 'GERAET_AUS';
     }
-    $e = hk_steuern($aktion, $arg, 'mqtt');
-    switch ($e['grund']) {
-        case 'eingereiht':
-            return array(true, '');
-        case 'unveraendert':
-            hk_log_gebremst('bb_unv_' . $aktion, 'Befehlsbruecke: ' . $aktion . ($arg !== null ? ' ' . $arg : '')
-                . ' unveraendert - derselbe Befehl ging binnen 60 s schon hinaus, es wurde nichts eingereiht.', 'INFO', 60);
-            return array(true, '');
-        case 'belegt':
-            return array(false, 'BELEGT');
-        case 'bremse':
-            return array(false, 'BREMSE');
-        case 'wert':
-        case 'unbekannt':
-            return array(false, 'WERT');
-        case 'gleichwert_fehlt':
-        case 'bremse_fehlt':
-            return array(false, 'MERKER_FEHLT');
-    }
-    return array(false, 'AUFTRAG_FEHLT');
+    return '';
 }
 
 /** Wo liegt eine Datei unter bin/? Installiert bin/plugins/<ordner>/, im Archiv <wurzel>/bin/. '' = fehlt. */

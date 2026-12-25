@@ -13,6 +13,14 @@ Plugin füllt genau die beiden Lücken, nicht mehr:
 | Xbox **einschalten** | über den Cloud-Dienst von Microsoft. **Dieses Plugin.** |
 | Xbox **ausschalten** | ebenso. |
 
+## Neu in 1.3.49
+
+- **Reiter „Schaubild“:** Er zeigt Beamer, Xbox und Kino-Szene als Karten mit Zustand, Quelle und Laufzeit und darunter die Reihenfolge des Einschaltens mit den eingestellten längsten Wartezeiten. Lautstärke, Ton, Bild, Eingang, Bildmodus, Ein und Aus und die Kino-Szene lassen sich dort bedienen; ab Werk ist das aus. Es gelten dieselben Schranken wie über MQTT (Dienst läuft, Gerät eingeschaltet, derselbe Befehl höchstens einmal je Minute). Der Probelauf sagt ohne zu schalten, was gesendet würde, und die letzten 20 Befehle stehen mit Herkunft darunter.
+- Befehle aus dem Schaubild stehen in `beamer/letzte_aktion`, `xbox/letzte_aktion` und im Protokoll mit dem Zusatz „Oberflaeche“ statt „MQTT“.
+- Beschriftungen sind mit ihrem Eingabefeld verbunden: Ein Klick auf den Text setzt den Cursor in das Feld, und ein Vorleseprogramm nennt es.
+- Kommt ein Eingabewert als Liste statt als Text, antwortet das Plugin mit „400“ und einer Erklärung statt mit einer PHP-Meldung.
+- Reiter *Test*: Ist ein Eintrag der Sprachausgabe ungültig, nennt die Prüfzeile ihn samt Grund. Bisher stand dort nur, dass die Ansage aus ist.
+
 ## Neu in 1.3.48
 
 - Gemeinsames Sprachmodul 1.5.1 (Beitrag von Liver64, AWM-Abfuhr PR #4): Ist das Plugin Sonos4Lox auf demselben LoxBerry installiert und sind dort Zonen eingerichtet, wird die Sonos-Zone (Sprachausgabe und weitere Ausgabeziele) aus einer Liste gewählt statt von Hand eingetippt. Ohne Sonos4Lox bleibt das Eingabefeld. Ein gespeicherter Zonenname, den Sonos4Lox nicht mehr kennt, bleibt erhalten und wählbar.

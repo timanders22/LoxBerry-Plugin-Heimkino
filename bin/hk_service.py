@@ -1211,12 +1211,13 @@ def befehl_im_dienst(befehl, cfg, melder, log, takt, offen):
     wert = str(befehl.get("wert", "") or "")
     thema = ("xbox" if aktion.startswith("xbox-") else "beamer") + "/letzte_aktion"
     anzeige = aktion + (" " + wert if wert else "")
+    weg = "Oberflaeche" if befehl.get("quelle") == "oberflaeche" else "MQTT"
     verfallen, alter = _verfallen(befehl, 30)
     if verfallen:
         gemein.gleichwert_zuruecknehmen(befehl.get("gw"))
         text = "%s VERFALLEN nach %d s (Dienst war beschaeftigt)" % (anzeige, int(alter) if alter != float("inf") else -1)
         melder.sende(thema, text)
-        log.warning("Befehl ueber MQTT: %s", text)
+        log.warning("Befehl ueber %s: %s", weg, text)
         return False
     import contextlib
     import io
@@ -1230,8 +1231,8 @@ def befehl_im_dienst(befehl, cfg, melder, log, takt, offen):
         rc = hk_cmd.befehl_ausfuehren(aktion, [wert] if wert else [], cfg, log, nachfassen=merken)
     zeilen = [z.strip() for z in puffer.getvalue().splitlines() if z.strip()]
     if rc == 0:
-        text = "%s ausgefuehrt (MQTT)" % anzeige
-        log.info("Befehl ueber MQTT: %s - %s", anzeige, zeilen[-1] if zeilen else "ok")
+        text = "%s ausgefuehrt (%s)" % (anzeige, weg)
+        log.info("Befehl ueber %s: %s - %s", weg, anzeige, zeilen[-1] if zeilen else "ok")
     else:
         grund = zeilen[-1] if zeilen else "ohne Meldung"
         if grund.startswith("Fehler: "):
@@ -1243,7 +1244,7 @@ def befehl_im_dienst(befehl, cfg, melder, log, takt, offen):
             grund = grund[:120]
         text = "%s FEHLGESCHLAGEN: %s" % (anzeige, grund[:120])
         gemein.gleichwert_zuruecknehmen(befehl.get("gw"))
-        log.warning("Befehl ueber MQTT: %s", text)
+        log.warning("Befehl ueber %s: %s", weg, text)
     melder.sende(thema, text)
     return rc == 0
 
@@ -1290,8 +1291,8 @@ def auftraege_abarbeiten(auftraege, cfg, melder, log, takt, offen, beim_start=Fa
                 log.warning("Szene %s nicht ausgefuehrt: %s.", aktion, "unbekannte Szene" if aktion not in
                             ("kino-an", "kino-aus") else "die Kino-Szene ist in den Einstellungen abgeschaltet")
                 break
-            if a.get("quelle") == "mqtt":
-                log.info("Szene %s ueber MQTT.", aktion)
+            if a.get("quelle") in ("mqtt", "oberflaeche"):
+                log.info("Szene %s ueber %s.", aktion, "MQTT" if a["quelle"] == "mqtt" else "Oberflaeche")
             with Lebenszeichen(melder, takt):
                 naechste = szene_ausfuehren(
                     aktion, cfg, melder, log,
