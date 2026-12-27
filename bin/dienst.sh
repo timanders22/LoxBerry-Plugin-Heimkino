@@ -172,8 +172,9 @@ LOGDATEI="$PLOG/heimkino.log"
 # Deskriptoren 1, 2 UND 3 offen, alle drei auf der geloeschten Datei.
 # Regel: genau einer schreibt in eine Protokolldatei.
 STARTLOG="$PLOG/heimkino_start.log"
-# Startversuche des Waechters, die scheiterten: "<anzahl> <unixzeit>" (seit
-# 1.3.15, C8). Daraus der Abstand bis zum naechsten Versuch: 1, 5, 15 min.
+# Gescheiterte Startversuche: "<anzahl> <unixzeit>" (seit 1.3.15, C8). Daraus
+# der Abstand bis zum naechsten Versuch des Waechters: 1, 5, 15 min. Der
+# Healthcheck liest die Datei als "soll laufen", auch ohne soll_laufen.
 FEHLSTART="$PDATA/start_fehlschlaege"
 # Letzter Neustart wegen eines haengenden Dienstes (seit 1.3.15, C11).
 HAENGER="$PDATA/haenger_neustart"
@@ -364,6 +365,7 @@ starten() {
     # liefen danach zwei (seit 1.3.14, siehe dienste()).
     HK_LAUFEND=$(dienste | tr '\n' ' ')
     if [ -n "$HK_LAUFEND" ]; then
+        rm -f "$FEHLSTART" "$PDATA.upgrade_anfang/merker/"*
         echo "laeuft bereits (PID ${HK_LAUFEND% })"
         return 0
     fi
@@ -371,7 +373,7 @@ starten() {
     # der Luecke gestartet wuerde, liest die Vorgabe-Konfiguration und
     # schreibt in einen Ordner, den der Installer gerade abgeraeumt hat.
     if marke_gilt; then
-        echo "Eine Aktualisierung dieses Plugins laeuft - der Dienst wird danach gestartet."
+        echo "Eine Aktualisierung dieses Plugins laeuft - jetzt wird nichts gestartet. Lief der Dienst vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
         return 0
     fi
     if ! eingeschaltet; then
@@ -403,7 +405,7 @@ starten() {
     sleep 1
     if laeuft; then
         touch "$SOLL"
-        rm -f "$FEHLSTART"
+        rm -f "$FEHLSTART" "$PDATA.upgrade_anfang/merker/"*
         echo "gestartet (PID $(cat "$PID"))"
         return 0
     fi
@@ -482,6 +484,7 @@ anhalten() {
         echo "WARNUNG: ein anderer Start dieses Plugins haelt die Sperre seit ueber 15 Sekunden - es wird trotzdem angehalten."
     fi
     rm -f "$SOLL" "$FEHLSTART"
+    [ -n "${UPGD_LAEUFT:-}" ] || rm -f "$PDATA.upgrade_anfang/merker/"* "$PDATA.upgrade_daten/daten/soll_laufen" "$PDATA.lief_vorher"
     prozesse_beenden
 }
 
@@ -525,10 +528,14 @@ case "$1" in
         # Rueckgabe 4 (Startsperre belegt, H5/E1): kein Fehlstart.
         starten; hk_rc=$?
         [ "$hk_rc" = 4 ] && exit 4
-        [ "$hk_rc" = 0 ] || { [ -f "$SOLL" ] && fehlstart_merken; exit 1; }
+        [ "$hk_rc" = 0 ] || { fehlstart_merken; exit 1; }
         ;;
     stop)    anhalten ;;
     restart)
+        if marke_gilt; then
+            echo "Eine Aktualisierung dieses Plugins laeuft - der Dienst wurde nicht angefasst. Lief er vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
+            exit 0
+        fi
         # Seit 1.3.15 behaelt restart den Sollmerker: bis 1.3.14 hielt es mit
         # "anhalten" an und entfernte ihn - ein gescheiterter Neustart haette
         # jetzt (C8) keinen Merker mehr, und der Dienst bliebe aus.
@@ -542,7 +549,7 @@ case "$1" in
         fi
         prozesse_beenden || exit 1
         sleep 1
-        starten || { [ -f "$SOLL" ] && fehlstart_merken; exit 1; }
+        starten || { fehlstart_merken; exit 1; }
         ;;
     status)
         if [ -z "$LBHOMEDIR" ]; then

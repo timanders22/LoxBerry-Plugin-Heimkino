@@ -9,6 +9,7 @@ require_once __DIR__ . '/sicherung.php';
 require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 1.3.46, Regeln/07)
 require_once __DIR__ . '/uhrabgleich.php';   // gemeinsames Uhrmodul (Frage 95), Abschrift von Werkzeuge/gemeinsam/uhrabgleich.php
+require_once __DIR__ . '/gesund.php';
 /**
  * Heimkino - gemeinsame Funktionen der Oberflaeche
  *
@@ -123,6 +124,7 @@ function hk_paths()
         'plugin'   => $ordner,
         'config'   => $basis . '/config/plugins/' . $ordner . '/heimkino.cfg',
         'auth'     => $basis . '/config/plugins/' . $ordner . '/xbox_auth.json',
+        'auth_zweit' => $basis . '/config/plugins/' . $ordner . '.backup.xbox_auth.json',
         // Der Autorisierungscode aus der Microsoft-Rueckleitung. Er wird hier
         // mit Rechten 0600 abgelegt und von hk_cmd.py gelesen und geloescht -
         // NICHT ueber die Kommandozeile uebergeben. Argumente stehen in
@@ -282,7 +284,22 @@ function hk_config_lage()
     if (!is_readable($datei)) {
         return 'kaputt';
     }
-    return @parse_ini_file($datei, true, INI_SCANNER_RAW) === false ? 'kaputt' : 'ok';
+    return @parse_ini_file($datei, true, INI_SCANNER_RAW) === false || hk_cfg_abgebrochen($datei, hk_paths()['zweit']) ? 'kaputt' : 'ok';
+}
+
+/** Lesbar, aber beschaedigt: Nullbytes oder nur ein Anfangsstueck der heilen Zweitschrift. */
+function hk_cfg_abgebrochen($datei, $zweit)
+{
+    if (!hk_cfg_hat_inhalt($zweit)) {
+        return false;
+    }
+    $ist = (string) @file_get_contents($datei);
+    if (strpos($ist, "\0") !== false) {
+        return true;
+    }
+    $ist = rtrim($ist);
+    $soll = rtrim((string) @file_get_contents($zweit));
+    return $ist !== '' && $ist !== $soll && strncmp($soll, $ist, strlen($ist)) === 0;
 }
 
 function hk_config_read()
@@ -362,6 +379,9 @@ function hk_config_fremde_namen()
 function hk_cfg_hat_inhalt($datei)
 {
     if (!is_file($datei) || !is_readable($datei)) {
+        return false;
+    }
+    if (strpos((string) @file_get_contents($datei), "\0") !== false) {
         return false;
     }
     $g = @parse_ini_file($datei, true, INI_SCANNER_RAW);
@@ -595,6 +615,8 @@ function hk_config_write($cfg, $fremd_behalten = true)
     // 0600 seit 1.3.15 (C9): die Datei traegt Aktionstoken und Keycode des
     // Beamers - Regeln/05 "Wer das Aktionstoken in der Konfiguration fuehrt,
     // fuehrt eine 0600-Datei". Bis 1.3.14 0640 (gemessen, Befund code 10).
+    $felder = hk_cfg_felder_zahl($t);
+    $geleert = hk_cfg_felder_zahl(@file_get_contents($datei)) > $felder;
     if (!hk_datei_ersetzen($datei, $t, 0600)) {
         return false;
     }
@@ -604,10 +626,16 @@ function hk_config_write($cfg, $fremd_behalten = true)
     // H14 (1.3.30): und nur, wenn der neue Stand mindestens so viele Anwenderfelder (keycode ip mac geraete_id)
     // traegt wie die vorhandene Zweitschrift - dieselbe Zaehlung wie hk_felder in den Hakenskripten. Bis 1.3.29
     // ersetzte ein Stand ohne Felder (fehlende cfg, Paketvorlage) die einzige heile Zweitschrift.
+    // Ein eben geleertes Feld ist Absicht und wird auch dort geleert.
     $zweit = hk_paths()['zweit'];
     if (trim((string) hk_cfg($cfg, 'heimkino', 'aktionstoken', '')) !== ''
-        && (!is_file($zweit) || hk_cfg_felder_zahl($t) >= hk_cfg_felder_zahl(@file_get_contents($zweit)))) {
-        @hk_datei_ersetzen($zweit, $t, 0600);
+        && (!is_file($zweit) || $geleert || $felder >= hk_cfg_felder_zahl(@file_get_contents($zweit)))
+        && !hk_datei_ersetzen($zweit, $t, 0600)) {
+        if ($geleert && !@unlink($zweit)) {
+            @file_put_contents($zweit, '');
+        }
+        hk_log_gebremst('cfg_zweit', 'Die Zweitschrift ' . $zweit
+            . ' liess sich nicht schreiben; heimkino.cfg selbst ist gespeichert.', 'WARNING');
     }
     return true;
 }
@@ -759,6 +787,13 @@ function hk_dienst_pid()
     return ($soll !== false && $ist !== false && $soll === $ist) ? $pid : 0;
 }
 
+/** Unter der Update-Marke: der Satz fuer die Seite, sonst ''. */
+function hk_dienst_sperre($befehl = 'restart')
+{
+    $p = hk_paths();
+    return gesund_dienst_sperre($p['home'], $p['plugin'], $befehl);
+}
+
 /**
  * Dienst starten, anhalten oder neu starten - ueber bin/dienst.sh.
  *
@@ -770,7 +805,7 @@ function hk_dienst_pid()
 function hk_dienst($was)
 {
     $skript = hk_paths()['bin'] . '/dienst.sh';
-    if (!in_array($was, array('start', 'stop', 'restart'), true)) {
+    if (!in_array($was, array('start', 'stop', 'restart'), true) || hk_dienst_sperre($was) !== '') {
         return hk_dienst_pid();
     }
     if (is_file($skript)) {
@@ -920,7 +955,7 @@ function hk_mqtt_broker()
         'host'      => trim((string) $host),
         'port'      => (int) $port,
         'lokal'     => (int) $hole('Uselocalbroker', 'uselocalbroker', 1) ? true : false,
-        'autostart' => (int) $hole('Gatewayautostart', 'gatewayautostart', 1) ? true : false,
+        'autostart' => gesund_autostart($hole('Gatewayautostart', 'gatewayautostart', null)),
         'benutzer'  => trim((string) $hole('Brokeruser', 'brokeruser', '')),
         // 0 = nicht lesbar. NICHT auf 1 vorbelegen: "unbekannt" und
         // "Fassung 1" sind verschiedene Aussagen, und die Oberflaeche
@@ -1346,12 +1381,61 @@ define('HK_BEREICH', 'Xboxlive.signin Xboxlive.offline_access');
 
 function hk_xbox_auth_lesen()
 {
+    $zweit = hk_xbox_auth_holbar();
+    if ($zweit !== null) {
+        return json_decode($zweit, true);
+    }
     $datei = hk_paths()['auth'];
     if (!is_readable($datei)) {
         return array();
     }
     $inhalt = json_decode((string) @file_get_contents($datei), true);
     return is_array($inhalt) ? $inhalt : array();
+}
+
+/** Inhalt der Zweitschrift, wenn xbox_auth.json fehlt, leer oder beschaedigt ist, sonst null. Eine geleerte Kennung ist Absicht. */
+function hk_xbox_auth_holbar()
+{
+    $p = hk_paths();
+    clearstatcache();
+    if (is_file($p['auth'])) {
+        $roh = @file_get_contents($p['auth']);
+        $d = json_decode((string) $roh, true);
+        if ($roh === false || (is_array($d) && array_key_exists('client_id', $d))) {
+            return null;
+        }
+    }
+    $zweit = is_file($p['auth_zweit']) ? (string) @file_get_contents($p['auth_zweit']) : '';
+    $z = json_decode($zweit, true);
+    return is_array($z) && isset($z['client_id']) && is_string($z['client_id']) && trim($z['client_id']) !== '' ? $zweit : null;
+}
+
+/** Nur fuer die angemeldete Seite: xbox_auth.json Byte fuer Byte aus der Zweitschrift zurueckholen. */
+function hk_xbox_auth_heilen()
+{
+    if (hk_xbox_auth_holbar() === null || hk_marke_lage()[0] === 1) {
+        return;
+    }
+    hk_xbox_auth_gesperrt(function () {
+        $zweit = hk_xbox_auth_holbar();
+        if ($zweit === null) {
+            return false;
+        }
+        $f = hk_paths()['auth'];
+        $alt = is_file($f) ? trim((string) @file_get_contents($f), " \t\r\n") : '';
+        $daneben = '';
+        if (!in_array($alt, array('', '{}', '[]'), true)) {
+            if (!@rename($f, $f . '.kaputt')) {
+                return false;
+            }
+            @chmod($f . '.kaputt', 0600);
+            $daneben = ' Die beschaedigte Datei liegt als ' . basename($f) . '.kaputt daneben.';
+        }
+        $ok = hk_datei_ersetzen($f, $zweit, 0600);
+        hk_log_gebremst('auth_geheilt', 'Xbox-Anmeldung (' . basename($f) . ') ' . ($ok ? '' : 'NICHT ')
+            . 'aus der Zweitschrift wiederhergestellt.' . $daneben, 'WARNING', $ok ? 0 : 3600);
+        return $ok;
+    });
 }
 
 function hk_xbox_auth_schreiben($daten)
@@ -1366,7 +1450,18 @@ function hk_xbox_auth_schreiben($daten)
     if ($js === false) {
         return false;
     }
-    return hk_datei_ersetzen(hk_paths()['auth'], $js, 0600);
+    $p = hk_paths();
+    if (!hk_datei_ersetzen($p['auth'], $js, 0600)) {
+        return false;
+    }
+    if (!hk_datei_ersetzen($p['auth_zweit'], $js, 0600)) {
+        if (empty($daten['refresh_token']) && !@unlink($p['auth_zweit'])) {
+            @file_put_contents($p['auth_zweit'], '');     // eine geloeschte Anmeldung darf dort nicht stehen bleiben
+        }
+        hk_log_gebremst('auth_zweit', 'Die Zweitschrift ' . $p['auth_zweit']
+            . ' liess sich nicht schreiben; xbox_auth.json selbst ist gespeichert.', 'WARNING');
+    }
+    return true;
 }
 
 /**
@@ -1383,6 +1478,18 @@ function hk_xbox_auth_schreiben($daten)
  */
 function hk_xbox_auth_aendern($aendern)
 {
+    return hk_xbox_auth_gesperrt(function () use ($aendern) {
+        $auth = hk_paths()['auth'];
+        if (is_file($auth) && !is_readable($auth)) {
+            return false;
+        }
+        $daten = $aendern(hk_xbox_auth_lesen());
+        return is_array($daten) ? hk_xbox_auth_schreiben($daten) : false;
+    });
+}
+
+function hk_xbox_auth_gesperrt($tun)
+{
     $auth = hk_paths()['auth'];
     $ordner = dirname($auth);
     if (!is_dir($ordner)) {
@@ -1398,8 +1505,7 @@ function hk_xbox_auth_aendern($aendern)
     }
     $ok = false;
     try {
-        $daten = $aendern(hk_xbox_auth_lesen());
-        $ok = is_array($daten) ? hk_xbox_auth_schreiben($daten) : false;
+        $ok = $tun();
     } finally {
         @flock($fh, LOCK_UN);
         fclose($fh);
@@ -4055,74 +4161,16 @@ function hk_mqtt_namen($cfg = null)
 
 /* ---------------- Gateway V2: Selbsttest der Haken (Nachtwelle N7, 1.3.31) ---------------- */
 
-/**
- * Die Abos des MQTT-Gateways V2 aus config/system/subscriptions.json (Subscriptions[].Id je Thema, Noncached):
- * array(Thema => Noncached ja/nein), null = nicht lesbar. Form wie MGiSmart 1.1.28 mg_v2_abos() und Govee 0.9.30
- * gv_mqtt_v2_haken_lage(); die Datei liest hk_v2_haken_lage().
- */
+/** Die angehakten Themen des MQTT-Gateways V2 (gesund.php): Thema => Noncached, null = nicht lesbar. */
 function hk_v2_abos($daten)
 {
-    if (!is_array($daten)) {
-        return null;
-    }
-    $liste = array();
-    foreach (array('Subscriptions', 'subscriptions') as $s) {
-        if (isset($daten[$s]) && is_array($daten[$s])) {
-            $liste = $daten[$s];
-            break;
-        }
-    }
-    $abo = array();
-    foreach ($liste as $e) {
-        if (!is_array($e)) {
-            continue;
-        }
-        $id = '';
-        foreach (array('Id', 'id', 'Topic', 'topic') as $k) {
-            if (isset($e[$k]) && is_string($e[$k])) {
-                $id = $e[$k];
-                break;
-            }
-        }
-        if ($id === '') {
-            continue;
-        }
-        $nc = false;
-        foreach (array('Noncached', 'noncached') as $k) {
-            if (isset($e[$k])) {
-                $nc = ($e[$k] === true || in_array(strtolower(trim((string) $e[$k])), array('1', 'true', 'yes', 'on'), true));
-            }
-        }
-        $abo[$id] = $nc;
-    }
-    return $abo;
+    return gesund_abos($daten);
 }
 
-/**
- * Soll gegen Ist, rein (liest nichts): array(1|0, fehlt[], noncached_fehlt[], noncached_zu_viel[], angehakt, soll).
- * Soll je Zeile array('thema' => volles Thema, 'name' => Gateway-Name, 'noncached' => bool). Noncached wird in
- * beide Richtungen verglichen: fehlt es, reicht das Gateway einen gleichen Wert nicht weiter (nach einem Neustart
- * des Miniservers bleibt der Eingang dann leer); steht es zu viel, geht jeder Wert erneut an den Miniserver.
- */
+/** Soll gegen Ist (gesund.php): array(1|0, fehlt, noncached_fehlt, noncached_zu_viel, angehakt, soll). */
 function hk_v2_haken_abgleich(array $soll, array $abo)
 {
-    $fehlt = array();
-    $nc_fehlt = array();
-    $nc_zuviel = array();
-    $da = 0;
-    foreach ($soll as $e) {
-        if (!array_key_exists($e['thema'], $abo)) {
-            $fehlt[] = $e['name'];
-            continue;
-        }
-        $da++;
-        if ($e['noncached'] && !$abo[$e['thema']]) {
-            $nc_fehlt[] = $e['name'];
-        } elseif (!$e['noncached'] && $abo[$e['thema']]) {
-            $nc_zuviel[] = $e['name'];
-        }
-    }
-    return array(($fehlt || $nc_fehlt || $nc_zuviel) ? 0 : 1, $fehlt, $nc_fehlt, $nc_zuviel, $da, count($soll));
+    return gesund_haken_abgleich($soll, $abo);
 }
 
 /**
@@ -4186,6 +4234,61 @@ function hk_v2_haken_lage($cfg = null)
         $txt .= ' ' . sprintf(hk_t('PRUEF.V2_NC_ZUVIEL'), implode(', ', $nc_zuviel));
     }
     return array($ok, $txt);
+}
+
+/** Die Fakten fuer den Healthcheck (gesund.php). hk_config_heilen() schreibt und wird hier nicht gerufen. */
+function hk_gesund_lage()
+{
+    $p = hk_paths();
+    $cfg = hk_config_read();
+    $lage = hk_config_lage();
+    $kaputt = $lage === 'kaputt';
+    $halb = $lage === 'keine_vorgaben';
+    $beamer = hk_an($cfg, 'beamer', 'aktiv');
+    $xbox = hk_an($cfg, 'xbox', 'aktiv');
+    $da = !$kaputt && ($beamer || $xbox);
+    $b = array($kaputt && hk_cfg_hat_inhalt($p['zweit']) ? array(3, gesund_t('KONFIG_FEHLT')) : gesund_b_konfig($kaputt), $halb ? array(3, gesund_t('UNVOLLSTAENDIG', 'hk_vorgaben.json')) : null,
+        $da || $kaputt || $halb ? null : gesund_b_einrichten());
+    $soll = hk_an($cfg, 'heimkino', 'enabled') && (is_file($p['soll']) || is_file($p['daten'] . '/start_fehlschlaege'));
+    $gut = '';
+    if ($da) {
+        $anm = hk_xbox_zustand();
+        $laeuft = hk_dienst_pid() > 0;
+        $takt = max(10, (int) hk_cfg($cfg, 'heimkino', 'intervall', '60'));
+        $grenze = 600;     // der Dienst schreibt zustand.json bei jedem Takt mindestens alle 60 s
+        $alter = gesund_dateialter($p['zustand']);
+        $b[] = gesund_b_dienst($soll, $laeuft);
+        if ($laeuft) { $b[] = gesund_b_alter('LEBEN', $alter, $grenze, null, gesund_dateialter($p['piddatei'])); }
+        $fehlt = array();
+        foreach (array('ip' => 'BEAMER_IP', 'keycode' => 'BEAMER_KEYCODE') as $k => $t) {
+            if ($beamer && hk_cfg($cfg, 'beamer', $k) === '') { $fehlt[] = hk_t('FELD.' . $t); }
+        }
+        if ($xbox && !$anm['eingerichtet']) { $fehlt[] = hk_t('FELD.CLIENT_ID'); }
+        if ($xbox && !$anm['geheim']) { $fehlt[] = hk_t('FELD.CLIENT_SECRET'); }
+        if ($xbox && hk_cfg($cfg, 'xbox', 'geraete_id') === '') { $fehlt[] = hk_t('FELD.XBOX_ID'); }
+        $b[] = gesund_b_fehlt($fehlt);
+        if ($xbox && hk_xbox_auth_holbar() !== null) { $b[] = array(3, gesund_t('KONFIG_FEHLT')); }
+        list($art, , $tag) = hk_ablauf_lage(hk_cfg($cfg, 'xbox', 'geheimnis_ablauf'));
+        if ($xbox && $anm['eingerichtet'] && $anm['geheim'] && !$anm['angemeldet']) {
+            $b[] = array(4, hk_t('GESUND.ANMELDUNG'));
+        } elseif ($xbox && $anm['angemeldet'] && $laeuft && $alter >= 0 && $alter <= $grenze) {
+            $z = hk_zustand();
+            $uhr = uhr_lesen($p['daten']);
+            $still = is_array($uhr) ? time() - (int) $uhr['zeit'] : -1;
+            if (!empty($z['xbox']['fehler']) && $still > max(3 * UHR_SCHREIB_ALTER_S, 3 * $takt)) {
+                $b[] = array(4, sprintf(hk_t('GESUND.CLOUD'), gesund_dauer($still)));
+            } elseif ($art !== 'abgelaufen' && !empty($z['xbox']['fehler']) && strpos((string) $z['xbox']['fehler'], 'invalid_client') !== false) {
+                $b[] = array(4, hk_t('GESUND.ABGEWIESEN'));
+            }
+        }
+        if ($xbox && ($art === 'abgelaufen' || $art === 'bald')) {
+            $b[] = $art === 'bald' ? array(6, sprintf(hk_t('GESUND.FRIST'), $tag)) : array(4, sprintf(hk_t('GESUND.FRIST_UM'), $tag));
+        }
+        $gut = gesund_gut('LEBEN', $alter);
+    }
+    $mqtt = hk_an($cfg, 'heimkino', 'mqtt');
+    return array('bereit' => $da && $soll, 'befunde' => $b, 'gut' => $gut, 'mqtt' => $mqtt ? 'broker' : '',
+        'haken' => $mqtt ? hk_v2_haken_soll($cfg) : null);
 }
 
 /* ------------------------------------------------------------------

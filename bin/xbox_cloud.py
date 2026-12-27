@@ -283,18 +283,92 @@ class XboxCloud:
 
     def __init__(self, auth_pfad, log=None, zeitgrenze=15.0):
         self.pfad = auth_pfad
+        self.zweit = self._zweitpfad(auth_pfad)
         self.log = log
         self.zeitgrenze = zeitgrenze
         self.daten = self._laden()
 
     # ---------------- Ablage ----------------
 
-    def _laden(self):
+    @staticmethod
+    def _zweitpfad(pfad):
+        """Die Zweitschrift liegt neben dem Ordner des Plugins; ausserhalb von config/plugins gibt es keine."""
+        ordner = os.path.dirname(os.path.abspath(pfad))
+        if os.path.basename(os.path.dirname(ordner)) != "plugins":
+            return ""
+        return "%s.backup.%s" % (ordner, os.path.basename(pfad))
+
+    @staticmethod
+    def _lesen(pfad):
         try:
-            with open(self.pfad, "r", encoding="utf-8") as datei:
-                return json.load(datei)
+            with open(pfad, "r", encoding="utf-8") as datei:
+                daten = json.load(datei)
         except (OSError, ValueError):
             return {}
+        return daten if isinstance(daten, dict) else {}
+
+    def _zweitstand(self):
+        """Der Stand der Zweitschrift, solange die Anmeldedatei fehlt, leer oder beschaedigt ist, sonst None."""
+        if not self.zweit or "client_id" in self._lesen(self.pfad):
+            return None
+        zweit = self._lesen(self.zweit)
+        return zweit if str(zweit.get("client_id") or "").strip() else None
+
+    def _laden(self):
+        return self._zweitstand() or self._lesen(self.pfad)
+
+    def _beiseite(self):
+        """Eine beschaedigte Anmeldedatei bleibt als .kaputt liegen; gemeldet wird die Fortsetzung mit der Zweitschrift."""
+        name = os.path.basename(self.pfad)
+        daneben = ""
+        try:
+            with open(self.pfad, "rb") as datei:
+                roh = datei.read()
+            if roh.strip(b" \t\r\n") not in (b"", b"{}", b"[]"):
+                os.replace(self.pfad, self.pfad + ".kaputt")
+                os.chmod(self.pfad + ".kaputt", 0o600)
+                daneben = " Die beschaedigte Datei liegt als %s.kaputt daneben." % name
+        except OSError:
+            pass
+        if self.log:
+            self.log.warning("Xbox-Anmeldung (%s) aus der Zweitschrift wiederhergestellt.%s", name, daneben)
+
+    @staticmethod
+    def _ablegen(ziel, text):
+        vorlaeufig = "%s.%d.neu" % (ziel, os.getpid())
+        try:
+            kennung = os.open(vorlaeufig,
+                              os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(kennung, "w", encoding="utf-8") as datei:
+                datei.write(text)
+                datei.flush()
+                os.fsync(datei.fileno())
+            os.replace(vorlaeufig, ziel)
+        except OSError:
+            try:
+                os.unlink(vorlaeufig)
+            except OSError:
+                pass
+            raise
+
+    def _zweitschrift(self, text):
+        if not self.zweit:
+            return
+        try:
+            self._ablegen(self.zweit, text)
+        except OSError as fehler:
+            if not self.daten.get("refresh_token"):
+                # eine geloeschte Anmeldung darf dort nicht stehen bleiben
+                try:
+                    os.unlink(self.zweit)
+                except OSError:
+                    try:
+                        open(self.zweit, "w").close()
+                    except OSError:
+                        pass
+            if self.log:
+                self.log.warning("Die Zweitschrift %s liess sich nicht schreiben (%s); xbox_auth.json selbst "
+                                 "ist gespeichert.", self.zweit, fehler)
 
     def _speichern(self):
         """Die Tokendatei unteilbar und von Anfang an geschuetzt schreiben.
@@ -317,7 +391,6 @@ class XboxCloud:
         ordner = os.path.dirname(self.pfad)
         if ordner:
             os.makedirs(ordner, exist_ok=True)
-        vorlaeufig = "%s.%d.neu" % (self.pfad, os.getpid())
         try:
             text = json.dumps(self.daten, indent=1)
         except (TypeError, ValueError) as fehler:
@@ -326,20 +399,11 @@ class XboxCloud:
                              "die bisherige Datei bleibt unangetastet."
                              % fehler) from fehler
         try:
-            kennung = os.open(vorlaeufig,
-                              os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(kennung, "w", encoding="utf-8") as datei:
-                datei.write(text)
-                datei.flush()
-                os.fsync(datei.fileno())
-            os.replace(vorlaeufig, self.pfad)
+            self._ablegen(self.pfad, text)
         except OSError as fehler:
-            try:
-                os.unlink(vorlaeufig)
-            except OSError:
-                pass
             raise XboxFehler("Die Anmeldedatei %s liess sich nicht schreiben "
                              "(%s)." % (self.pfad, fehler)) from fehler
+        self._zweitschrift(text)
 
     def _aendern(self, aendern):
         """Lesen, aendern und schreiben unter EINER Dateisperre (seit 1.3.15, C7).
@@ -372,9 +436,14 @@ class XboxCloud:
                 raise XboxFehler("Die Anmeldedatei %s liess sich nicht sperren (%s) - "
                                  "es wurde nichts geschrieben." % (self.pfad, fehler)) from fehler
         try:
-            frisch = self._laden()
-            if not isinstance(frisch, dict):
-                frisch = {}
+            if os.path.exists(self.pfad) and not os.access(self.pfad, os.R_OK):
+                raise XboxFehler("Die Anmeldedatei %s ist nicht lesbar - es wurde "
+                                 "nichts geschrieben." % self.pfad)
+            frisch = self._zweitstand()
+            if frisch is None:
+                frisch = self._lesen(self.pfad)
+            else:
+                self._beiseite()
             aendern(frisch)
             self.daten = frisch
             self._speichern()
@@ -919,6 +988,22 @@ def selbsttest():
         pruefe("Sitzungskennung bleibt im selben Lauf gleich", eins == zwei)
         pruefe("Sitzungskennung ueberlebt den Prozess",
                XboxCloud(pfad)._sitzung() == eins)
+
+    # Zweitschrift neben dem Ordner des Plugins: zieht mit, traegt nach einem Verlust, vergisst beim Abmelden.
+    with tempfile.TemporaryDirectory() as wurzel:
+        pfad = os.path.join(wurzel, "plugins", "probe", "xbox_auth.json")
+        zweit = os.path.join(wurzel, "plugins", "probe.backup.xbox_auth.json")
+        wolke = XboxCloud(pfad)
+        wolke.app_hinterlegen("kennung", "wert")
+        wolke._aendern(lambda daten: daten.update(refresh_token="geheim"))
+        pruefe("Zweitschrift zieht mit", XboxCloud._lesen(zweit) == XboxCloud._lesen(pfad) != {})
+        os.unlink(pfad)
+        wolke._aendern(lambda daten: daten.update(access_token="neu"))
+        pruefe("nach einem Verlust bleibt die Anmeldung vollstaendig",
+               XboxCloud._lesen(pfad).get("refresh_token") == "geheim" and XboxCloud._lesen(pfad).get("client_id") == "kennung")
+        wolke.vergessen()
+        pruefe("Abmelden loescht das Token auch in der Zweitschrift",
+               "refresh_token" not in XboxCloud._lesen(zweit) and "refresh_token" not in XboxCloud._lesen(pfad))
 
     # 6. Token-Werte in zitierten Antworten (Heimkino-a1). Die Werte sind
     #    erfunden; geprueft wird, dass keiner davon in der Meldung steht.

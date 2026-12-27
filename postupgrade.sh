@@ -8,6 +8,11 @@
 # Rueckfall (mit leerer Umgebung: mkdir -p /heimkino), preupgrade und postupgrade nahmen BASE=${5:-$LBHOMEDIR}
 # ohne Pruefung (Pruefbericht H1, mit env -i gemessen).
 # hk_wurzel setzt PFOLDER und BASE; Rueckgabe 0 = erkannt, 1 = Ordnername unzulaessig, 2 = keine LoxBerry-Wurzel.
+# [upgrade_daten] Argumente des Installers festhalten und den Baustein laden; am Ende raeumt er den Stand
+# [upgrade_daten] fuer den Abbruchfall ab.
+UPGD_ORDNER="$3"; UPGD_WURZEL="$5"
+[ -f "$(dirname "$0")/upgrade_daten.sh" ] && . "$(dirname "$0")/upgrade_daten.sh"
+
 hk_ist_wurzel() {
     [ -n "$1" ] && [ -d "$1/config/plugins" ] && [ -d "$1/data/plugins" ] && [ -f "$1/config/system/general.json" ]
 }
@@ -160,11 +165,17 @@ SZ_FEHLER=0
 sz_kopieren() {   # $1 Quelle, $2 Ziel
     cp -a "$1" "$2" 2>/dev/null && cmp -s "$1" "$2"
 }
+# Nur ein Anfangsstueck der anderen Datei (abgebrochenes Schreiben)?
+hk_anfang() {   # $1 Datei, $2 heile Datei
+    [ -s "$1" ] && [ -f "$2" ] || return 1
+    hk_n=$(wc -c < "$1")
+    [ "$hk_n" -lt "$(wc -c < "$2")" ] && head -c "$hk_n" "$2" | cmp -s - "$1"
+}
 sicher_zurueck() {   # $1 Dateiname, $2 Art (cfg|json), $3 Klartext fuer die Meldung
     sz_quelle="$SICHER/$1"
     sz_ziel="$PCONFIG/$1"
     [ -f "$sz_quelle" ] || return 1
-    if hk_inhalt "$sz_quelle" "$2"; then
+    if hk_inhalt "$sz_quelle" "$2" && ! hk_anfang "$sz_quelle" "$sz_ziel"; then
         # H2 mit E4 (1.3.30, Pruefbericht): postinstall.sh hat das Ziel womoeglich eben aus der Zweitschrift
         # geheilt (preupgrade hatte erkannt, dass die laufende Datei weniger Anwenderfelder traegt). Traegt das
         # Ziel Inhalt und MEHR Felder als die Sicherung, bleibt es - bis 1.3.29 kopierte diese Stelle die
@@ -432,4 +443,6 @@ fi
 
 # Die Marke selbst entfernt der trap oben - auch dann, wenn der Start
 # unterblieb. Sonst sperrte sie den Waechter eine Stunde lang.
+# [upgrade_daten] Alles ist zurueckgespielt: den Stand fuer den Abbruchfall abraeumen.
+if command -v upgrade_daten_fertig >/dev/null 2>&1; then upgrade_daten_fertig "$UPGD_ORDNER" "$UPGD_WURZEL"; fi
 exit 0

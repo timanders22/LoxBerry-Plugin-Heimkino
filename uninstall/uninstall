@@ -11,7 +11,8 @@ case "$3" in
     ''|.|..|*/*) ;;
     *)  if [ -n "$5" ] && [ -d "$5/data/plugins" ] && [ -f "$5/config/system/general.json" ]; then
             for UPGD_R in "$5/data/plugins/$3.upgrade_daten" "$5/data/plugins/$3.upgrade_daten.neu" \
-                          "$5/data/plugins/$3.upgrade_daten.alt"; do
+                          "$5/data/plugins/$3.upgrade_daten.alt" "$5/data/plugins/$3.upgrade_anfang" \
+                          "$5/data/plugins/$3.upgrade_anfang.neu"; do
                 [ -e "$UPGD_R" ] || [ -L "$UPGD_R" ] || continue
                 rm -rf "$UPGD_R"
                 if [ -e "$UPGD_R" ] || [ -L "$UPGD_R" ]; then
@@ -298,7 +299,7 @@ geheim_weg() {
     if command -v shred >/dev/null 2>&1; then
         shred -u "$1" 2>/dev/null && return 0
     fi
-    : > "$1" 2>/dev/null
+    true > "$1" 2>/dev/null
     rm -f "$1" 2>/dev/null
 }
 

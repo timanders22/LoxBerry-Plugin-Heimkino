@@ -13,6 +13,16 @@ Plugin füllt genau die beiden Lücken, nicht mehr:
 | Xbox **einschalten** | über den Cloud-Dienst von Microsoft. **Dieses Plugin.** |
 | Xbox **ausschalten** | ebenso. |
 
+## Neu in 1.3.51
+
+- **Neu – Zustand im Healthcheck des LoxBerry:** Das Plugin meldet dem LoxBerry selbst, ob es arbeitet. Geprüft wird: ob der Dienst läuft und sich meldet (Fehler nach zehn Minuten Stille), ob für Beamer und Xbox alle nötigen Angaben da sind, ob die Xbox bei Microsoft angemeldet ist, ihre Cloud antwortet und der geheime Clientschlüssel noch gilt, ob die Einstellungen lesbar sind und ob die Haken im MQTT-Gateway V2 gesetzt sind. Ein ausgeschalteter Beamer ist kein Befund. Zu sehen ist das in LoxBerry unter *Healthcheck*.
+- Lässt sich der Dienst nicht starten, meldet der Healthcheck das als Fehler und nicht als „angehalten“.
+- Ein mit „Dienst anhalten“ angehaltener Dienst bleibt auch nach einem Neustart des LoxBerry aus. Bisher startete er dort wieder.
+- Geht die Datei mit der Xbox-Anmeldung verloren oder ist sie beschädigt, holt das Öffnen der Oberfläche die Anmeldung aus der Zweitschrift zurück; auch eine abgeschnittene `heimkino.cfg` wird jetzt erkannt. Eine gelöschte Anmeldung und ein gelöschter Keycode bleiben auch nach einer Aktualisierung gelöscht; bisher kamen sie dabei wieder.
+- Während einer Aktualisierung fassen „Starten“ und „Neu starten“ den Dienst nicht an und sagen es. Die Installation startet ihn am Ende selbst, wenn er vorher lief; „Anhalten“ wirkt weiterhin und gilt auch danach.
+- Wird eine abgebrochene Aktualisierung wiederholt, etwa nach einem Stromausfall, kommen Einstellungen und Daten auf den Stand davor zurück.
+- Springt die Uhr des LoxBerry während einer Aktualisierung zurück, ruht der Hintergrundlauf trotzdem bis zu ihrem Ende. Bisher konnte er mitten in der Aktualisierung anlaufen.
+
 ## Neu in 1.3.50
 
 - **Behoben – falsche Warnung beim Update:** Beim Update auf 1.3.49 stand im Installationsprotokoll, `heimkino.cfg` sei unvollständig gewesen, und daneben entstand eine Datei mit der Endung `.kaputt`. Grund war die Prüfsumme einer älteren Vorgabe. Die Einstellungen wurden trotzdem richtig zurückgespielt; die `.kaputt`-Datei enthält nur die Vorgabe und kann gelöscht werden. Die Prüfsumme kommt jetzt aus dem Paket selbst.

@@ -12,6 +12,8 @@
 # [upgrade_daten] upgrade_daten.sh (neben diesem Skript) den ganzen Datenordner.
 UPGD_ORDNER="$3"; UPGD_WURZEL="$5"
 [ -f "$(dirname "$0")/upgrade_daten.sh" ] || { echo "<FAIL> Der Baustein upgrade_daten.sh fehlt neben $(basename "$0") - das Paket ist unvollstaendig, nichts angefasst."; exit 2; }
+# [upgrade_daten] Einstellungen und Dienstmerker festhalten; nach einem abgebrochenen Update zuerst dessen Stand herstellen.
+. "$(dirname "$0")/upgrade_daten.sh" && upgrade_daten_anfang "$UPGD_ORDNER" "$UPGD_WURZEL" "$(dirname "$0")"
 
 hk_ist_wurzel() {
     [ -n "$1" ] && [ -d "$1/config/plugins" ] && [ -d "$1/data/plugins" ] && [ -f "$1/config/system/general.json" ]
@@ -364,18 +366,48 @@ print(sum(1 for k in ("client_id", "client_secret", "refresh_token") if str(d.ge
     esac
 }
 
+# Gueltige Anmeldedatei? Auch nach dem Abmelden oder mit geleerter Kennung: dieser Stand ist Absicht und ersetzt die Zweitschrift.
+hk_anmeldestand() {   # $1 Datei
+    command -v python3 >/dev/null 2>&1 && python3 -c 'import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    d = None
+sys.exit(0 if isinstance(d, dict) and "client_id" in d else 1)' "$1" 2>/dev/null
+}
+
+# Nur ein Anfangsstueck der anderen Datei (abgebrochenes Schreiben)?
+hk_anfang() {   # $1 Datei, $2 heile Datei
+    [ -s "$1" ] && [ -f "$2" ] || return 1
+    hk_n=$(wc -c < "$1")
+    [ "$hk_n" -lt "$(wc -c < "$2")" ] && head -c "$hk_n" "$2" | cmp -s - "$1"
+}
+# Vollstaendige Konfiguration der laufenden Anlage? Geleerte Felder sind dann Absicht und ersetzen die Zweitschrift.
+hk_cfgstand() {   # $1 Datei, $2 Zweitschrift
+    hk_anfang "$1" "$2" && return 1
+    for hk_f in keycode ip mac geraete_id; do
+        grep -q "^[[:space:]]*$hk_f[[:space:]]*=" "$1" 2>/dev/null || return 1
+    done
+    hk_t=$(sed -n 's/^[[:space:]]*aktionstoken[[:space:]]*=[[:space:]]*//p' "$1" 2>/dev/null | head -1 | tr -d '[:space:]')
+    [ -n "$hk_t" ] || return 1
+    hk_inhalt "$1" cfg && return 0
+    [ "$hk_t" = "$(sed -n 's/^[[:space:]]*aktionstoken[[:space:]]*=[[:space:]]*//p' "$2" 2>/dev/null | head -1 | tr -d '[:space:]')" ]
+}
 netz_zweitschrift() {   # $1 Dateiname, $2 Pruefart, $3 Rechte
     nz_quelle="$NETZ_CFG/$1"
     nz_ziel="$NETZ_BASE/config/plugins/$NETZ_PDIR.backup.$1"
     [ -s "$nz_quelle" ] || return 0
+    nz_stand=0
+    [ "$2" = json ] && hk_anmeldestand "$nz_quelle" && nz_stand=1
+    [ "$2" = cfg ] && hk_cfgstand "$nz_quelle" "$nz_ziel" && nz_stand=1
     # H3 (1.3.30): eine Quelle ohne erkennbaren Inhalt ersetzt eine vorhandene Zweitschrift nie - auch dann nicht,
     # wenn sich deren Inhalt gerade nicht pruefen laesst (python3 bricht ab: beide gelten als "nicht heil").
-    if [ -f "$nz_ziel" ] && ! hk_inhalt "$nz_quelle" "$2"; then
+    if [ "$nz_stand" = 0 ] && [ -f "$nz_ziel" ] && { ! hk_inhalt "$nz_quelle" "$2" || hk_anfang "$nz_quelle" "$nz_ziel"; }; then
         echo "<WARNING> $1 ist unvollstaendig - die vorhandene Zweitschrift"
         echo "<WARNING> bleibt unveraendert."
         return 0
     fi
-    if [ -f "$nz_ziel" ] && [ "$(hk_felder "$nz_ziel" "$2")" -gt "$(hk_felder "$nz_quelle" "$2")" ]; then
+    if [ "$nz_stand" = 0 ] && [ -f "$nz_ziel" ] && [ "$(hk_felder "$nz_ziel" "$2")" -gt "$(hk_felder "$nz_quelle" "$2")" ]; then
         echo "<WARNING> $1 traegt weniger Anwenderfelder als die vorhandene"
         echo "<WARNING> Zweitschrift - sie bleibt unveraendert."
         return 0
@@ -423,7 +455,7 @@ if [ -f "$LIEF_VORHER" ] && [ -f "$HK_DIENST" ]; then
 fi
 upgd_bei_fehler() {
     if [ -f "$LIEF_VORHER" ]; then
-        : > "$BASE/data/plugins/$PDIR/soll_laufen" 2>/dev/null
+        true > "$BASE/data/plugins/$PDIR/soll_laufen" 2>/dev/null
         rm -f "$LIEF_VORHER" 2>/dev/null
         echo "<INFO> Der Dienst laeuft binnen einer Minute wieder an (Sollmerker zurueckgelegt)."
     fi

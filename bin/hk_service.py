@@ -1028,7 +1028,7 @@ def keycode_nachziehen(cfg, log):
                     "bitte im Reiter Einstellungen berichtigen.")
         return False
     cfg.set("beamer", "keycode", neu)
-    if gemein.config_schreiben(cfg):
+    if gemein.config_schreiben(cfg, log):
         log.info("Der Keycode stand kleingeschrieben in der Konfiguration und "
                  "wurde einmalig in Grossbuchstaben nachgezogen. Wirksam war "
                  "auch bisher die grosse Fassung; ab 1.2.12 wandelt das "

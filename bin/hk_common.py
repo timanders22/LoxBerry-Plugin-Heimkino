@@ -150,6 +150,7 @@ def pfade():
         "archiv": archiv,
         "bin": eigen,
         "config": os.path.join(basis, "config", "plugins", ORDNER, "heimkino.cfg"),
+        "zweit": os.path.join(basis, "config", "plugins", ORDNER + ".backup.heimkino.cfg"),
         "auth": os.path.join(basis, "config", "plugins", ORDNER, "xbox_auth.json"),
         # Der Code aus der Microsoft-Rueckleitung wird hier abgelegt, statt
         # ihn ueber die Kommandozeile zu uebergeben - Argumente stehen in der
@@ -447,7 +448,36 @@ def config_lesen(log=None):
         for schluessel, vorgabe in werte.items():
             if not cfg.has_option(abschnitt, schluessel):
                 cfg.set(abschnitt, schluessel, vorgabe)
+    if _abgebrochen(_text(P["config"]), _text(P["zweit"])):
+        if log:
+            log.error("Konfiguration %s ist beschaedigt. Die Oberflaeche einmal "
+                      "oeffnen, dann kommt sie aus der Zweitschrift zurueck.", P["config"])
+        return cfg, "kaputt"
     return cfg, "ok"
+
+
+def _text(pfad):
+    try:
+        with open(pfad, "r", encoding="utf-8", errors="replace", newline="") as datei:
+            return datei.read()
+    except OSError:
+        return ""
+
+
+def _felder(text):
+    """Zahl der ausgefuellten Anwenderfelder, wie hk_cfg_felder_zahl() in hk_lib.php."""
+    return sum(1 for f in ("keycode", "ip", "mac", "geraete_id")
+               if re.search(r"^[ \t]*%s[ \t]*=[ \t]*\S" % f, text, re.M))
+
+
+def _abgebrochen(ist, soll):
+    """Nullbytes oder nur ein Anfangsstueck der heilen Zweitschrift, wie hk_cfg_abgebrochen() in hk_lib.php."""
+    if "\0" in soll or _felder(soll) == 0:
+        return False
+    if "\0" in ist:
+        return True
+    ist, soll = ist.rstrip(), soll.rstrip()
+    return ist not in ("", soll) and soll.startswith(ist)
 
 
 def config_fremde():
@@ -486,7 +516,7 @@ def config_fehlende():
     return fehlen
 
 
-def config_schreiben(cfg):
+def config_schreiben(cfg, log=None):
     """Konfiguration unteilbar schreiben, Rechte 0600 VOR dem Inhalt.
 
     os.open mit dem Rechtemuster legt die Datei gleich geschuetzt an. Ein
@@ -510,8 +540,8 @@ def config_schreiben(cfg):
 
     def zeile(k, v):
         v = "" if v is None else str(v)
-        if "\n" in v or "\r" in v:
-            raise ValueError("Zeilenumbruch im Wert von %s" % k)
+        if "\n" in v or "\r" in v or "\0" in v:
+            raise ValueError("Zeilenumbruch oder Nullbyte im Wert von %s" % k)
         return "%s=%s\n" % (k, v)
 
     try:
@@ -533,6 +563,16 @@ def config_schreiben(cfg):
             text += "\n"
     except (ValueError, configparser.Error):
         return False
+    if not _ablegen(ziel, text):
+        return False
+    if (wert(cfg, "heimkino", "aktionstoken", "") and _felder(text) >= _felder(_text(P["zweit"]))
+            and not _ablegen(P["zweit"], text) and log):
+        log.warning("Die Zweitschrift %s liess sich nicht schreiben; heimkino.cfg selbst "
+                    "ist gespeichert.", P["zweit"])
+    return True
+
+
+def _ablegen(ziel, text):
     vorlaeufig = "%s.%d.neu" % (ziel, os.getpid())
     try:
         kennung = os.open(vorlaeufig, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -559,7 +599,7 @@ def config_vervollstaendigen(cfg, log=None):
     sich die Datei bei jedem Lauf ohne Anlass.
     """
     fehlten = config_fehlende()
-    if fehlten and config_schreiben(cfg) and log:
+    if fehlten and config_schreiben(cfg, log) and log:
         log.info("Konfiguration ergaenzt: %s", ", ".join(fehlten))
     # Fremde Schluessel bleiben stehen und werden genannt (seit 1.3.15, C9).
     fremd = config_fremde()

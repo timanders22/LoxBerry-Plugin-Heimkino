@@ -14,6 +14,7 @@
 pluginname=REPLACELBPPLUGINDIR
 pluginbindir=REPLACELBPBINDIR
 logdir=REPLACELBPLOGDIR
+datadir=REPLACELBPDATADIR
 log=$logdir/heimkino.log
 
 if [ -x /usr/bin/logger ]; then
@@ -33,6 +34,11 @@ chown loxberry:loxberry "$log" 2>/dev/null
 # Der Start selbst darf sprechen: LoxBerry sammelt die Ausgabe eines Daemons
 # ein. Eine verworfene Fehlermeldung ist der Grund, warum der
 # Abfahrts-Assistent acht Fassungen lang scheinbar startete.
-su loxberry -c "/bin/bash '$pluginbindir/dienst.sh' start" 2>&1
+# Ein bewusst angehaltener Dienst bleibt auch nach dem Hochfahren aus.
+if [ -f "$datadir/soll_laufen" ] || [ -f "$datadir/start_fehlschlaege" ]; then
+    su loxberry -c "/bin/bash '$pluginbindir/dienst.sh' start" 2>&1
+else
+    echo "Heimkino: Der Dienst ist angehalten und wird nicht gestartet."
+fi
 
 exit 0

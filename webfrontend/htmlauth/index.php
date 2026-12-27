@@ -57,6 +57,7 @@ if ($hk_heil === 'geheilt') {
 } elseif ($hk_heil !== 'nichts') {
     $hk_fehler[] = hk_tf('FEHLER.CFG_KAPUTT', array('%1' => hk_e($hk_heil_pfad)));
 }
+hk_xbox_auth_heilen();
 
 $hk_cfg = hk_config_read();
 
@@ -371,7 +372,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_mqtt'])) {
         $hk_saved = true;
         $hk_cfg = hk_config_read();
         $hk_pid_neu = hk_dienst('restart');
-        $hk_hinweis[] = $hk_pid_neu ? hk_t('MELD.DIENST_NEU') : hk_t('MELD.DIENST_AUS');
+        $hk_hinweis[] = hk_dienst_sperre() ?: ($hk_pid_neu ? hk_t('MELD.DIENST_NEU') : hk_t('MELD.DIENST_AUS'));
         // Gruppe 9: die Befehlsbruecke direkt starten bzw. anhalten (Bauart mt/ic/cc); bei gewechseltem Praefix
         // neu starten. Der Waechter in cron.01min holt einen gescheiterten Start nach.
         $hk_bs = hk_bruecke_schalten($hk_praefix_alt !== hk_cfg($hk_cfg, 'heimkino', 'themenpraefix', 'heimkino'));
@@ -418,9 +419,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['dienst'])
     && is_string($_POST['dienst'])
     && in_array($_POST['dienst'], array('start', 'stop', 'restart'), true)) {
     $hk_pid_neu = hk_dienst((string) $_POST['dienst']);
-    $hk_hinweis[] = $hk_pid_neu
+    $hk_hinweis[] = hk_dienst_sperre((string) $_POST['dienst']) ?: ($hk_pid_neu
         ? hk_tf('PRUEF.DIENST_JA', array('%1' => (string) $hk_pid_neu))
-        : hk_t('PRUEF.DIENST_NEIN');
+        : hk_t('PRUEF.DIENST_NEIN'));
     $hk_tab = 'tab-settings';
 }
 
@@ -656,7 +657,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save'])) {
         $hk_cfg = hk_config_read();
         $hk_fmt = hk_formtoken($hk_cfg);   // wechselt mit dem Aktionstoken
         $hk_pid_neu = hk_dienst('restart');
-        $hk_hinweis[] = $hk_pid_neu ? hk_t('MELD.DIENST_NEU') : hk_t('MELD.DIENST_AUS');
+        $hk_hinweis[] = hk_dienst_sperre() ?: ($hk_pid_neu ? hk_t('MELD.DIENST_NEU') : hk_t('MELD.DIENST_AUS'));
     } else {
         $hk_fehler[] = hk_tf('FEHLER.CFG_SCHREIBEN', array('%1' => hk_e($hk_p['config'])));
     }
@@ -755,7 +756,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hk_zurueck'])) {
             }
             if (hk_dienst_pid()) {
                 $pid = hk_dienst('restart');
-                $h[] = $pid ? hk_tf('SET.SICH_DIENST_NEU', array('%1' => (string) $pid)) : hk_t('SET.SICH_DIENST_WEG');
+                $h[] = hk_dienst_sperre() ?: ($pid ? hk_tf('SET.SICH_DIENST_NEU', array('%1' => (string) $pid)) : hk_t('SET.SICH_DIENST_WEG'));
             } else {
                 $h[] = hk_t('SET.SICH_DIENST_AUS');
             }

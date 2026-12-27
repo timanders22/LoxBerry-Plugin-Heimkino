@@ -553,9 +553,9 @@ function hk_test_ausfuehren($was)
 
         case 'dienst_start':
             $pid = hk_dienst('start');
-            return array(hk_t('ALLGEMEIN.K_DIENST_START'), hk_block($pid
+            return array(hk_t('ALLGEMEIN.K_DIENST_START'), hk_block(hk_dienst_sperre() ?: ($pid
                 ? hk_tf('PRUEF.DIENST_JA', array('%1' => (string) $pid))
-                : hk_t('PRUEF.DIENST_NEIN')));
+                : hk_t('PRUEF.DIENST_NEIN'))));
 
         case 'dienst_stop':
             hk_dienst('stop');
@@ -566,9 +566,9 @@ function hk_test_ausfuehren($was)
 
         case 'dienst_neu':
             $pid = hk_dienst('restart');
-            return array(hk_t('ALLGEMEIN.K_DIENST_NEU'), hk_block($pid
+            return array(hk_t('ALLGEMEIN.K_DIENST_NEU'), hk_block(hk_dienst_sperre() ?: ($pid
                 ? hk_tf('PRUEF.DIENST_JA', array('%1' => (string) $pid))
-                : hk_t('PRUEF.DIENST_NEIN')));
+                : hk_t('PRUEF.DIENST_NEIN'))));
     }
     return array('', '');
 }
