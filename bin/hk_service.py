@@ -303,8 +303,10 @@ def geheimnis_restlaufzeit(cfg, log=None, meldungen=None):
     Microsoft mit invalid_client und die Konsole laesst sich nicht mehr wecken -
     zwei Jahre nach der Einrichtung, wenn niemand mehr daran denkt.
 
-    Gibt (datum_text, tage) zurueck; ("", "") wenn kein Datum hinterlegt ist.
+    Gibt (datum_text, tage) zurueck; ("", "") wenn kein Datum hinterlegt oder die Xbox abgeschaltet ist.
     """
+    if not gemein.ja(cfg, "xbox", "aktiv"):
+        return "", ""
     rohtext = (gemein.wert(cfg, "xbox", "geheimnis_ablauf", "") or "").strip()
     if not rohtext:
         return "", ""

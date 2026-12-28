@@ -2479,19 +2479,12 @@ function hk_ansage_warte($fn)
 {
     $d = hk_paths()['daten'];
     if (!is_dir($d)) { @mkdir($d, 0775, true); }
-    $f = $d . '/ansage_warte.json';
-    $h = @fopen($f, 'c+');
-    if ($h === false) { return null; }
-    if (!flock($h, LOCK_EX)) { fclose($h); return null; }
+    $h = meld_auf($d . '/ansage_warte.json');
+    if ($h === null) { return null; }
     $alt = json_decode((string) stream_get_contents($h), true);
     list($neu, $erg) = call_user_func($fn, is_array($alt) ? $alt : array());
-    rewind($h);
-    ftruncate($h, 0);
-    fwrite($h, (string) json_encode($neu));
-    fflush($h);
-    flock($h, LOCK_UN);
+    meld_fuellen($h, $neu);
     fclose($h);
-    @chmod($f, 0600);
     return $erg;
 }
 
@@ -2587,11 +2580,11 @@ function hk_ansage_direkt($text, array $e = array(), $tts = null)
  * Der Sender: eigene Sperre, nimmt die Warteliste und spricht nach den Regeln. "aus" und "kein Ziel eingerichtet" hinterlassen keine Zeile;
  * ein gescheitertes Ziel genau eine je Aenderung (ab Werk EIN darf kein Protokoll vollaufen). Text und Token stehen nie im Protokoll.
  */
-function hk_ansage_senden($jetzt = null)
+function hk_ansage_senden($jetzt = null, $noch = 20)
 {
     $d = hk_paths()['daten'];
     if (!is_dir($d)) { @mkdir($d, 0775, true); }
-    $fh = @fopen($d . '/ansage_senden.lock', 'c');
+    $fh = @fopen(meld_ort($d . '/ansage_senden.lock'), 'c');
     if ($fh === false || !flock($fh, LOCK_EX | LOCK_NB)) { return 'laeuft'; }
     $erg = 'nichts';
     $l = hk_ansage_warte(function ($alt) { return array(array(), $alt); });
@@ -2600,6 +2593,7 @@ function hk_ansage_senden($jetzt = null)
     foreach (is_array($l) ? $l : array() as $e) {
         if (is_array($e) && isset($e['zeit']) && $jetzt - (int) $e['zeit'] <= HK_ANSAGE_HOECHSTALTER) { $frisch[] = $e; }
     }
+    $frisch = meld_ueberholt($frisch);
     if ($frisch) {
         $conf = hk_ansage_cfg();
         hk_ansage_token_pflegen($conf);
@@ -2613,12 +2607,14 @@ function hk_ansage_senden($jetzt = null)
             $lage = $a['r']['stand'] === 1 ? 'gesprochen' : ansage_kurz($a['r']);
             if ($a['r']['stand'] === 1 || (string) @file_get_contents($merk) !== $lage) { hk_ansage_zeile('Ansage: ' . ansage_regel_kurz($a)); }
             @file_put_contents($merk, $lage);
-        } elseif ($a['regel'] !== 'AUS' && $a['regel'] !== 'KEIN_ZIEL') {
+        } elseif (!in_array($a['regel'], array('AUS', 'KEIN_ZIEL', 'KEIN_TEXT'), true)) {     // KEIN_TEXT: alles war nur fuer SignalBot
             hk_ansage_zeile('Ansage entfaellt: ' . ansage_regel_kurz($a));
         }
     }
     flock($fh, LOCK_UN);
     fclose($fh);
+    // was waehrend des Sendens dazukam, traf auf die Sperre
+    if ($noch > 0 && hk_ansage_warte(function ($alt) { return array($alt, count($alt)); })) { hk_ansage_senden($jetzt, $noch - 1); }
     return $erg;
 }
 
@@ -2629,8 +2625,8 @@ function hk_ansage_zeile($t)
 }
 
 /**
- * Aus bin/hk_ansage.php: Restlaufzeit in Tagen. Stufe 1 ab 30 Tagen, 2 ab 7, 3 abgelaufen; jede spricht einmal, eine neue Frist (mehr als 30 Tage) raeumt den Merker.
- * Der Merker steht erst nach dem Hinlegen; ist der Anlass abgewaehlt, laeuft er mit, damit Einschalten keine alte Frist ansagt.
+ * Aus bin/hk_ansage.php: Restlaufzeit in Tagen. Stufe 1 ab 30 Tagen, 2 ab 7, 3 abgelaufen (unter 0, wie hk_ablauf_lage()); jede meldet einmal, eine neue Frist (mehr als 30 Tage) raeumt den Merker.
+ * Ohne Meldeweg setzt sie still zurueck: Nach dem Einschalten kommt die geltende Stufe einmal. Der Merker steht erst nach dem Hinlegen.
  */
 function hk_ansage_xbox($tage)
 {
@@ -2638,17 +2634,38 @@ function hk_ansage_xbox($tage)
     $d = hk_paths()['daten'];
     if (!is_dir($d)) { return 'kein_ordner'; }
     $f = $d . '/ansage_xbox.json';
-    $m = is_file($f) ? json_decode((string) @file_get_contents($f), true) : null;
+    $m = json_decode(meld_merker_lesen($f), true);
     $alt = (is_array($m) && isset($m['stufe'])) ? (int) $m['stufe'] : 0;
-    $stufe = $tage <= 0 ? 3 : ($tage <= 7 ? 2 : ($tage <= 30 ? 1 : 0));
-    if ($stufe !== $alt && ($stufe === 0 || $stufe > $alt)) {
-        @file_put_contents($f, (string) json_encode(array('stufe' => $stufe)));
-        @chmod($f, 0600);
+    $stufe = $tage < 0 ? 3 : ($tage <= 7 ? 2 : ($tage <= 30 ? 1 : 0));
+    $c = hk_ansage_cfg();
+    $jetzt = time();
+    $hoerbar = meld_anlass_an(hk_meld_block($c), 'xbox') || (hk_ansage_anlass_sprache('xbox', $c) && ansage_hoerbar(hk_tts($c), hk_ansage_regeln($c), hk_ansage_k()));
+    if (!$hoerbar && !($alt > 0 && hk_ansage_anlass_sprache('xbox', $c)
+            && ansage_gesprochen('xbox|' . $alt, isset($m['zeit']) ? (int) $m['zeit'] : 0, hk_tts($c), hk_ansage_k()))) { $stufe = 0; }     // ausser sie ist schon angesagt
+    $neu = $hoerbar && $stufe > $alt;
+    foreach (array_diff(array(1, 2, 3), array($stufe)) as $n) { hk_meld_nachholen('xbox|' . $n, 0, $jetzt); }
+    $weg = $stufe > 0 ? hk_meld_nachholen('xbox|' . $stufe, $neu ? 2 : 1, $jetzt) : '';
+    $erg = 'nichts';
+    if ($neu || $weg !== '') {
+        $text = $stufe === 3 ? hk_t('ANSAGEPLUGIN.SATZ_ABGELAUFEN') : ($tage === 0 ? hk_t('ANSAGEPLUGIN.SATZ_HEUTE') : sprintf(hk_t('ANSAGEPLUGIN.SATZ_FRIST'), $tage));
+        hk_ansage_token_pflegen();
+        $erg = hk_ansage_legen(array(array('schluessel' => 'xbox|' . $stufe, 'text' => $text) + ($weg !== '' ? array('weg' => $weg) : array())));
     }
-    if ($stufe <= $alt || !hk_ansage_anlass_an('xbox')) { return 'nichts'; }
-    $text = $stufe === 3 ? hk_t('ANSAGEPLUGIN.SATZ_ABGELAUFEN') : sprintf(hk_t('ANSAGEPLUGIN.SATZ_FRIST'), $tage);
-    hk_ansage_token_pflegen();
-    return hk_ansage_legen(array(array('schluessel' => 'xbox|' . $stufe, 'text' => $text)));
+    if ($neu || ($stufe === 0 && $alt > 0)) { meld_merker_schreiben($f, json_encode(array('stufe' => $stufe, 'zeit' => $jetzt)), 0600); }
+    return $erg;
+}
+
+/** Fiel eine Meldung in die Sperre oder fand sie keinen Broker: die Wege, auf denen sie jetzt noch einmal zu legen ist (meld_nachholen()). */
+function hk_meld_nachholen($s, $stand, $jetzt)
+{
+    if (!function_exists('meld_nachholen')) { return ''; }
+    $d = hk_paths()['daten'];
+    return meld_nachholen($s, $stand, $jetzt, $d, function () use ($d, $s) {
+        $c = hk_ansage_cfg();
+        $a = (string) strtok($s, '|:');
+        return array('block' => hk_meld_block($c), 'm' => hk_meld_block($c)['sperre_min'], 'a' => hk_ansage_regeln($c)['sperre_min'], 'ordner' => $d,
+            'ansage' => hk_ansage_anlass_sprache($a, $c) && ansage_hoerbar(hk_tts($c), hk_ansage_regeln($c), hk_ansage_k()));
+    });
 }
 
 function hk_wert_pruefen($abschnitt, $schluessel, $wert)

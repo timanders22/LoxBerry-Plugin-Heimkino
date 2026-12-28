@@ -13,6 +13,15 @@ Plugin füllt genau die beiden Lücken, nicht mehr:
 | Xbox **einschalten** | über den Cloud-Dienst von Microsoft. **Dieses Plugin.** |
 | Xbox **ausschalten** | ebenso. |
 
+## Neu in 1.3.52
+
+- **Behoben – Fristmeldung bei abgeschalteter Xbox:** Ist die Xbox in den Einstellungen abgeschaltet, sagt das Plugin den Ablauf ihres Clientgeheimnisses nicht mehr an und schickt auch keine Meldung an SignalBot. Bisher zählte allein das eingetragene Datum.
+- **Behoben – einen Tag zu früh „abgelaufen“:** Am letzten gültigen Tag gilt das Clientgeheimnis nicht mehr als abgelaufen, wie im Healthcheck. „Ist abgelaufen“ kommt erst am Tag danach. Wurde bis dahin noch keine Frist angesagt, heißt es am letzten Tag „läuft heute ab“.
+- **Ansagen und SignalBot:** Steht dieselbe Meldung mehrfach in der Warteliste, geht sie nur einmal hinaus. Was während einer laufenden Ansage dazukommt, geht gleich danach hinaus und bleibt nicht liegen.
+- **Meldeweg nachträglich eingeschaltet:** Wird die Ansage oder SignalBot eingeschaltet, während das Clientgeheimnis schon bald abläuft oder abgelaufen ist, kommt die geltende Frist einmal; bisher erst die nächste.
+- **SignalBot ohne Broker:** Ist der MQTT-Broker gerade nicht erreichbar, holt das Plugin die Meldung nach, sobald er wieder da ist. Bisher ging sie verloren.
+- **Healthcheck bei voller oder gesperrter Speicherkarte:** Lassen sich Daten- oder Konfigurationsordner des Plugins nicht beschreiben, nennt der Healthcheck das jetzt als Warnung.
+
 ## Neu in 1.3.51
 
 - **Neu – Zustand im Healthcheck des LoxBerry:** Das Plugin meldet dem LoxBerry selbst, ob es arbeitet. Geprüft wird: ob der Dienst läuft und sich meldet (Fehler nach zehn Minuten Stille), ob für Beamer und Xbox alle nötigen Angaben da sind, ob die Xbox bei Microsoft angemeldet ist, ihre Cloud antwortet und der geheime Clientschlüssel noch gilt, ob die Einstellungen lesbar sind und ob die Haken im MQTT-Gateway V2 gesetzt sind. Ein ausgeschalteter Beamer ist kein Befund. Zu sehen ist das in LoxBerry unter *Healthcheck*.
